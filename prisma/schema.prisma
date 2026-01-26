@@ -1,0 +1,261 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enum for user roles
+enum UserRole {
+  ADMIN
+  EDITOR
+  READER
+}
+
+// Enum for post status
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+}
+
+// Enum for comment status
+enum CommentStatus {
+  PENDING
+  APPROVED
+  SPAM
+  REJECTED
+}
+
+// User model with roles
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  image         String?
+  bio           String?
+  role          UserRole  @default(READER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  emailVerified DateTime?
+
+  // Relations
+  posts         Post[]
+  comments      Comment[]
+  media         Media[]
+  postVersions  PostVersion[]
+  settings      Settings?
+
+  @@index([email])
+  @@index([role])
+}
+
+// Settings model for site-wide configuration
+model Settings {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  siteName          String   @default("My Blog")
+  siteDescription   String   @default("")
+  logo              String?
+  favicon           String?
+  primaryColor      String   @default("#000000")
+  secondaryColor    String   @default("#666666")
+  accentColor       String   @default("#3b82f6")
+  theme             String   @default("light") // light, dark, auto
+  
+  // Analytics
+  enableAnalytics   Boolean  @default(true)
+  googleAnalyticsId String?
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// Category model
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  description String?
+  color     String   @default("#3b82f6")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  posts     Post[]
+
+  @@index([slug])
+}
+
+// Tag model
+model Tag {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  posts     Post[]
+
+  @@index([slug])
+}
+
+// Post model
+model Post {
+  id            String    @id @default(cuid())
+  title         String
+  slug          String    @unique
+  excerpt       String?
+  content       String    // MDX content
+  status        PostStatus @default(DRAFT)
+  
+  // SEO
+  metaTitle     String?
+  metaDescription String?
+  canonicalUrl  String?
+  ogImage       String?
+  
+  // Cover image
+  coverImage    String?
+  coverImageAlt String?
+  
+  // Metadata
+  wordCount     Int       @default(0)
+  readingTime   Int       @default(0) // in minutes
+  
+  // Publishing
+  publishedAt   DateTime?
+  scheduledAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Views tracking
+  views         Int       @default(0)
+  uniqueViews   Int       @default(0)
+  
+  // Relations
+  authorId      String
+  author        User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  
+  tags          Tag[]
+  comments      Comment[]
+  versions      PostVersion[]
+  analytics     PostAnalytics?
+  
+  @@index([authorId])
+  @@index([categoryId])
+  @@index([slug])
+  @@index([status])
+  @@index([publishedAt])
+}
+
+// Post version history
+model PostVersion {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  title     String
+  content   String
+  excerpt   String?
+  
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@index([postId])
+  @@index([authorId])
+}
+
+// Comment model
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  status    CommentStatus @default(PENDING)
+  
+  authorName  String?
+  authorEmail String?
+  authorUrl   String?
+  
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  authorId  String?
+  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  
+  parentId  String?
+  parent    Comment? @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[] @relation("CommentReplies")
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([postId])
+  @@index([authorId])
+  @@index([status])
+}
+
+// Media/Image model
+model Media {
+  id        String   @id @default(cuid())
+  url       String
+  alt       String?
+  width     Int?
+  height    Int?
+  size      Int?
+  mimeType  String?
+  
+  uploadedById String
+  uploadedBy  User     @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([uploadedById])
+}
+
+// Post analytics
+model PostAnalytics {
+  id        String   @id @default(cuid())
+  postId    String   @unique
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  viewsLast7Days   Int @default(0)
+  viewsLast30Days  Int @default(0)
+  viewsAllTime     Int @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([postId])
+}
+
+// Session model for next-auth
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// Verification token model for next-auth
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
